@@ -105,10 +105,11 @@ already orders correctly against both bare and revved versions.
 
 ## CI: build, release, publish
 
-`.github/workflows/build-gitea.yml` (`workflow_dispatch`, inputs
-`version` and `rev`, the latter defaulting to `1`) calls the shared
-reusable workflow
-`.github/workflows/build-package.yml` with `package: gitea` -- same
+`.github/workflows/build.yml` (`workflow_dispatch`, inputs `package`
+-- a dropdown -- plus `version` and `rev`, the latter defaulting to
+`1`) calls the shared reusable workflow
+`.github/workflows/build-package.yml` with the selected `package`
+(`gitea` here) -- same
 build → release → `tools/spk_to_payload.py --write-index
 data/packages.json` → commit pipeline documented in
 `packages/forgejo/README.md`.

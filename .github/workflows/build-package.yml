@@ -1,8 +1,8 @@
 name: Build package (reusable)
 
 # Shared build->release->publish pipeline for every app under packages/.
-# Called by the thin per-app dispatch workflows (build-forgejo.yml,
-# build-gitea.yml, ...) -- not meant to be run directly.
+# Called by build.yml (workflow_dispatch, `package` chosen from a
+# dropdown) -- not meant to be run directly.
 
 on:
   workflow_call:
@@ -29,6 +29,28 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+
+      # Single source of truth for valid packages is packages/<app>/build.sh
+      # itself -- deliberately no allowlist here, so the dropdown in
+      # build.yml is the only place packages are enumerated and a new
+      # package needs no validation edit. This also rejects build.yml's
+      # "-- select a package --" placeholder (spaces are not valid in a
+      # package name) and any bogus value passed via the API/`gh`,
+      # before any toolchain is installed.
+      - name: Check package exists
+        env:
+          PACKAGE: ${{ inputs.package }}
+        run: |
+          case "$PACKAGE" in
+            ""|"."|".."|*[!A-Za-z0-9._-]*)
+              echo "::error title=Invalid package::'$PACKAGE' is not a valid package name -- choose one from the dropdown, or add packages/<name>/build.sh first."
+              exit 1
+              ;;
+          esac
+          if [ ! -x "packages/${PACKAGE}/build.sh" ]; then
+            echo "::error title=Unknown package::No executable packages/${PACKAGE}/build.sh -- choose one from the dropdown, or add the package first."
+            exit 1
+          fi
 
       # Each packages/<app>/build.requires lists the toolchains that
       # package's build.sh needs (one per line: go, node) -- apps with a

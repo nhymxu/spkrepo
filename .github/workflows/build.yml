@@ -1,0 +1,39 @@
+name: Build package
+
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: "Package to build (required, no default)"
+        required: true
+        type: choice
+        # GitHub has no blank placeholder for `choice` inputs: with no
+        # `default` the UI silently preselects the first option, and an
+        # empty-string option cannot be passed through. So the first
+        # option is a visible sentinel placeholder instead; the reusable
+        # workflow rejects it (no packages/<sentinel>/build.sh exists),
+        # along with any bogus value passed via the API/`gh`. This
+        # options list is the only place packages are enumerated.
+        default: "-- select a package --"
+        options:
+          - "-- select a package --"
+          - forgejo
+          - gitea
+          - rustfs
+      version:
+        description: "App version to build, e.g. 15.0.4 (Forgejo), 1.26.2 (Gitea), or 1.0.7 (RustFS; upstream tag has no leading v)"
+        required: true
+      rev:
+        description: "Package revision (bump for a packaging-only rebuild of the same version)"
+        required: false
+        default: "1"
+
+jobs:
+  build:
+    uses: ./.github/workflows/build-package.yml
+    with:
+      package: ${{ inputs.package }}
+      version: ${{ inputs.version }}
+      rev: ${{ inputs.rev }}
+    permissions:
+      contents: write

@@ -129,10 +129,11 @@ store; console-created users/buckets live in the data volume.
 
 ## CI: build, release, publish
 
-`.github/workflows/build-rustfs.yml` (`workflow_dispatch`, inputs
-`version` and `rev`, the latter defaulting to `1`) calls the shared
-reusable workflow `.github/workflows/build-package.yml` with
-`package: rustfs` — same build → release → `tools/spk_to_payload.py
+`.github/workflows/build.yml` (`workflow_dispatch`, inputs `package`
+-- a dropdown -- plus `version` and `rev`, the latter defaulting to
+`1`) calls the shared reusable workflow
+`.github/workflows/build-package.yml` with the selected `package`
+(`rustfs` here) — same build → release → `tools/spk_to_payload.py
 --write-index data/packages.json` → commit pipeline documented in
 `packages/forgejo/README.md`. Because there is no `build.requires`,
 the Go/Node setup steps are skipped entirely.

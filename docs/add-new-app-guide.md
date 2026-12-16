@@ -168,30 +168,26 @@ data/packages.json` → commit and push. The push auto-triggers the root
 `deploy-static-site.yml` (it watches `data/**`) -- no separate deploy
 step needed.
 
-Adding a new app only needs a **thin dispatcher** workflow, not a copy
-of the pipeline -- see `.github/workflows/build-forgejo.yml` /
-`build-gitea.yml`:
+Adding a new app only needs one new entry in the `package` dropdown
+of the single dispatcher workflow (`.github/workflows/build.yml`) --
+no new workflow file, and no validation edit anywhere: validity is
+derived from `packages/<app>/build.sh` existing (the reusable
+workflow's first step checks that), so the dropdown above is the only
+place packages are enumerated. (The dropdown has no blank default --
+GitHub `choice` inputs without one preselect the first option -- so
+its first option is a `-- select a package --` sentinel, which that
+same check rejects since no such `build.sh` exists.)
 
 ```yaml
-name: Build <App> package
-on:
-  workflow_dispatch:
-    inputs:
-      version:
-        required: true
-      rev:
-        required: false
-        default: "1"
-jobs:
-  build:
-    uses: ./.github/workflows/build-package.yml
-    with:
-      package: <app>
-      version: ${{ inputs.version }}
-      rev: ${{ inputs.rev }}
-    permissions:
-      contents: write
+# in .github/workflows/build.yml, under on.workflow_dispatch.inputs.package.options:
+          - <app>
 ```
+
+`build.yml` passes the chosen value straight through to the reusable
+workflow (`package: ${{ inputs.package }}`). If upstream's release
+tag format differs (e.g. RustFS tags have no leading `v`), note it in
+`build.yml`'s `version` input description, since that is the one place
+per-package version hints used to live.
 
 `build-package.yml` only sets up the toolchains a package actually
 declares: it reads `packages/<app>/build.requires` (one directive

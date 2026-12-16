@@ -83,13 +83,12 @@ sources -- **not** all forgejo-specific:
 
 ## CI: build, release, publish
 
-`.github/workflows/build-forgejo.yml` (`workflow_dispatch`, inputs
-`version` and `rev`, the latter defaulting to `1`) is a thin dispatcher
-that calls the shared reusable workflow
-`.github/workflows/build-package.yml` with `package: forgejo` --
-`packages/gitea/` uses the same reusable workflow with `package: gitea`,
-so adding a third package only needs a new one-line dispatcher, not a
-new copy of the whole pipeline. The reusable workflow:
+`.github/workflows/build.yml` (`workflow_dispatch`, inputs `package`
+-- a dropdown -- plus `version` and `rev`, the latter defaulting to
+`1`) is a thin dispatcher that calls the shared reusable workflow
+`.github/workflows/build-package.yml` with the selected `package`
+(`forgejo` here) -- adding a package only needs a new dropdown option
+there, not a new workflow file. The reusable workflow:
 
 1. Runs `packages/<package>/build.sh --version <version> --rev <rev>`.
 2. `gh release create <package>-v<version>-<rev>` and uploads the `.spk`
