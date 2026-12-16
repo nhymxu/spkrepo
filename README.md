@@ -7,6 +7,7 @@ DSM 7 only, x86_64. Tested on DSM 7.2.
 - `packages/` holds `.spk` build pipelines for specific apps.
   - [`packages/forgejo/`](packages/forgejo/README.md)
   - [`packages/gitea/`](packages/gitea/README.md)
+  - [`packages/rustfs/`](packages/rustfs/README.md)
 - Generic DSM7 packaging scripts: [`packages/_shared/spksrc-service/`](packages/_shared/spksrc-service/NOTICE.md)
 - Each app's CI dispatches into the shared workflow `.github/workflows/build-package.yml`.
 

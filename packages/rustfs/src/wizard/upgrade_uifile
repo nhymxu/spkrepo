@@ -1,0 +1,16 @@
+[
+    {
+        "step_title": "Updating RustFS",
+        "items": [
+            {
+                "desc": "Please be aware that the configuration file may require some manual adjustments."
+            },
+            {
+                "desc": "Check <b>/var/packages/rustfs/var/conf.ini</b> after upgrade and adjust it as needed. It holds the root credentials and the data volume path as environment variables."
+            },
+            {
+                "desc": "Remember to restart the RustFS package afterwards."
+            }
+        ]
+    }
+]
