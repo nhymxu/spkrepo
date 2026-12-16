@@ -1,0 +1,22 @@
+name: Build RustFS package
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "RustFS version to build, e.g. 1.0.7 (must match an upstream release tag, which has no leading v)"
+        required: true
+      rev:
+        description: "Package revision (bump for a packaging-only rebuild of the same version)"
+        required: false
+        default: "1"
+
+jobs:
+  build:
+    uses: ./.github/workflows/build-package.yml
+    with:
+      package: rustfs
+      version: ${{ inputs.version }}
+      rev: ${{ inputs.rev }}
+    permissions:
+      contents: write

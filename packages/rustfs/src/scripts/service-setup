@@ -1,0 +1,131 @@
+# RustFS-specific variables sourced by installer.dsm7 and start-stop-status
+# (both look for "$(dirname $0)/service-setup", i.e. this file must live
+# next to the shared scripts copied from packages/_shared/spksrc-service/
+# at build time). DSM7-only.
+#
+# Modelled on SynoCommunity/spksrc spk/minio/src/service-setup.sh (and
+# spk/garage/src/service-setup.sh): RustFS, like MinIO, is configured
+# only via environment variables, so the wizard-supplied root
+# credentials are persisted at install and exported by service_prestart
+# on every start. Unlike MinIO we keep a single source of truth --
+# ${SYNOPKG_PKGVAR}/conf.ini, seeded from this package's src/conf.ini
+# and templated in service_postinst, forgejo/gitea style.
+
+# S3 API port and Console port. Deliberately NOT upstream's/MinIO's
+# 9000/9001 defaults: forgejo (8620) and gitea (8418) already use
+# per-package 8xxx ports in this repo, so rustfs can be installed
+# alongside SynoCommunity's minio package on one NAS without a clash.
+# Clients must use the 8630 endpoint explicitly (conf.ini overrides).
+SERVICE_PORT=8630
+CONSOLE_PORT=8631
+
+RUSTFS_BIN="${SYNOPKG_PKGDEST}/bin/rustfs"
+CFG_FILE="${SYNOPKG_PKGVAR}/conf.ini"
+PID_FILE="${SYNOPKG_PKGVAR}/rustfs.pid"
+LOG_FILE="${SYNOPKG_PKGVAR}/rustfs.log"
+
+# RustFS's CLI has no --pid flag and the server does not daemonize, so
+# the harness must write the pidfile itself (MinIO/Garage do the same).
+# Without SVC_WRITE_PID the shared start-stop-status polls an empty
+# PID_FILE for SVC_WAIT_TIMEOUT seconds and reports a failed start.
+SVC_BACKGROUND=y
+SVC_WRITE_PID=y
+
+# Bind the wizard-chosen shared folder (created by the data-share resource
+# worker) to the SHARE_NAME/SHARE_PATH the generic installer expects. On DSM7
+# a package data-share is linked under /var/packages/<pkg>/shares/<name>.
+# Only set on fresh install, when the wizard variable is exported; on upgrade
+# these are restored from installer-variables by load_variables_from_file
+# (installer.dsm7) / service_prestart (start-stop-status).
+if [ -n "${wizard_shared_folder_name}" ]; then
+    SHARE_NAME="${wizard_shared_folder_name}"
+    SHARE_PATH="/var/packages/${SYNOPKG_PKGNAME}/shares/${wizard_shared_folder_name}"
+fi
+
+# Export KEY=VALUE lines from a file (MinIO's export_variables_from_file).
+# Unlike the shared load_variables_from_file this overwrites already-set
+# variables, so a later file (conf.ini) wins over an earlier one
+# (installer-variables) -- and empty values never clobber anything.
+export_variables_from_file()
+{
+    if [ -n "$1" -a -r "$1" ]; then
+        while read -r _line; do
+            case "${_line}" in
+                ''|'#'*) continue ;;
+            esac
+            _key="${_line%%=*}"
+            _value="${_line#*=}"
+            if [ -n "${_key}" -a -n "${_value}" -a "${_key}" != "${_line}" ]; then
+                export "${_key}=${_value}"
+            fi
+        done < "$1"
+    fi
+}
+
+service_postinst()
+{
+    if [ "${SYNOPKG_PKG_STATUS}" = "INSTALL" ]; then
+        # One-shot templating of the seeded conf.ini, forgejo/gitea style.
+        # | is the sed delimiter and & the whole-match reference, which is
+        # why the wizard validators exclude both (and quotes/$/backtick,
+        # which would corrupt the env file) from both credentials.
+        sed -i \
+            -e "s|@access_key@|${wizard_access_key}|g" \
+            -e "s|@secret_key@|${wizard_secret_key}|g" \
+            -e "s|@share_path@|${SHARE_PATH}|g" \
+            -e "s|@pkgvar@|${SYNOPKG_PKGVAR}|g" \
+            "${CFG_FILE}"
+        chmod 600 "${CFG_FILE}"
+        mkdir -p "${SHARE_PATH}/data" "${SYNOPKG_PKGVAR}/logs"
+    fi
+}
+
+service_prestart()
+{
+    # SHARE_PATH is persisted in installer-variables by
+    # save_wizard_variables at install; start-stop-status does not load
+    # it on its own (MinIO/Garage reload it here the same way).
+    export_variables_from_file "/var/packages/${SYNOPKG_PKGNAME}/etc/installer-variables"
+    # The package's own env config -- the actual credential/volume source.
+    export_variables_from_file "${CFG_FILE}"
+
+    # Fallbacks for a conf.ini that install-time templating never reached
+    # (e.g. variables lost before the first postinst).
+    if [ -z "${RUSTFS_VOLUMES}" -a -n "${SHARE_PATH}" ]; then
+        RUSTFS_VOLUMES="${SHARE_PATH}/data"
+    fi
+    : "${RUSTFS_ADDRESS:=:${SERVICE_PORT}}"
+    : "${RUSTFS_CONSOLE_ADDRESS:=:${CONSOLE_PORT}}"
+    : "${RUSTFS_CONSOLE_ENABLE:=true}"
+    : "${RUSTFS_OBS_LOGGER_LEVEL:=info}"
+    : "${RUSTFS_OBS_LOG_DIRECTORY:=${SYNOPKG_PKGVAR}/logs}"
+    export RUSTFS_VOLUMES RUSTFS_ADDRESS RUSTFS_CONSOLE_ADDRESS \
+        RUSTFS_CONSOLE_ENABLE RUSTFS_OBS_LOGGER_LEVEL RUSTFS_OBS_LOG_DIRECTORY
+
+    # Refuse to start on unset/placeholder credentials instead of
+    # silently falling back to upstream's well-known rustfsadmin
+    # defaults. SERVICE_COMMAND is left empty, which the shared
+    # start-stop-status treats as "nothing to run".
+    case "${RUSTFS_ACCESS_KEY}" in
+        ''|*@*) echo "RUSTFS_ACCESS_KEY is unset in ${CFG_FILE}; refusing to start with default credentials" ;;
+    esac
+    case "${RUSTFS_SECRET_KEY}" in
+        ''|*@*) echo "RUSTFS_SECRET_KEY is unset in ${CFG_FILE}; refusing to start with default credentials" ;;
+    esac
+    case "${RUSTFS_ACCESS_KEY}:${RUSTFS_SECRET_KEY}" in
+        ''|*@*) SERVICE_COMMAND=""; return 1 ;;
+    esac
+    if [ -z "${RUSTFS_VOLUMES}" ]; then
+        echo "RUSTFS_VOLUMES is unset and no shared folder is configured; refusing to start"
+        SERVICE_COMMAND=""
+        return 1
+    fi
+
+    # RUSTFS_VOLUMES may hold several space-separated volumes; the
+    # unquoted expansion below is deliberate so each path is created.
+    # shellcheck disable=SC2086
+    mkdir -p ${RUSTFS_VOLUMES} "${RUSTFS_OBS_LOG_DIRECTORY}"
+    chmod 600 "${CFG_FILE}" 2>/dev/null || true
+
+    SERVICE_COMMAND="${RUSTFS_BIN} server"
+}
