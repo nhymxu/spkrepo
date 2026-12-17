@@ -33,6 +33,16 @@ git commit -m "feat: publish package v1"
 
 `--extract-icons DIR` extracts `.spk` icons to local files before you have URLs for them.
 
+### Prune old versions
+
+Only the newest version of each package is ever served to DSM, so old versions are kept to a bounded rollback pool: the newest **3 per package/variant** stay in `data/packages.json` and as GitHub Releases; everything older is pruned. Publishing via CI does both automatically (`spk_to_payload.py --keep-versions 3`, then a prune step deletes superseded releases). For a manual publish, run afterwards:
+
+```bash
+python3 tools/prune_catalog.py --write --delete-releases   # omit flags for a dry-run plan
+```
+
+A release the kept catalog still links to is never deleted.
+
 ### Render locally
 
 ```bash

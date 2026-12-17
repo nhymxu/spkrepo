@@ -137,16 +137,55 @@ def post_payload(base_url: str, token: str, payload: dict) -> None:
         print(resp.read().decode("utf-8"))
 
 
-def write_index(index_path: Path, payload: dict) -> None:
+def _version_key(version: str) -> list:
+    """Natural-sort key so "1.10.0-2" > "1.9.0-1" and "16.0.0" < "16.0.0-1"."""
+    key = []
+    for part in re.split(r"(\d+)", version):
+        if not part:
+            continue
+        key.append((0, int(part), "") if part.isdigit() else (1, 0, part))
+    return key
+
+
+def _prune_versions(versions: list, keep_versions: int) -> list:
+    """Keep only the newest `keep_versions` entries per variant group
+    (same archs/os range -- groups DSM could pick differently are kept
+    independently). 0 or negative means unlimited."""
+    if keep_versions <= 0:
+        return versions
+    groups: dict = {}
+    for entry in versions:
+        group = (
+            tuple(sorted(entry.get("archs") or [])),
+            entry.get("os_min_build"),
+            entry.get("os_max_build"),
+        )
+        groups.setdefault(group, []).append(entry)
+    kept: set[int] = set()
+    for group in groups.values():
+        newest_first = sorted(group, key=lambda e: _version_key(e["version"]), reverse=True)
+        for entry in newest_first[:keep_versions]:
+            kept.add(id(entry))
+    return [entry for entry in versions if id(entry) in kept]
+
+
+def write_index(index_path: Path, payload: dict, keep_versions: int = 3) -> None:
     """Upsert this payload into a local static index file (e.g.
     data/packages.json), in place of POSTing to a running
-    server. Index shape: {package: [version_entry, ...]}."""
+    server. Index shape: {package: [version_entry, ...]}.
+
+    After upserting, the package's entries are pruned to the newest
+    `keep_versions` per variant group (default 3; <=0 keeps everything)
+    so the index doesn't grow without bound -- superseded versions are
+    never served anyway. See tools/prune_catalog.py for also deleting
+    the corresponding GitHub Releases."""
     index = {}
     if index_path.exists():
         index = json.loads(index_path.read_text(encoding="utf-8"))
     versions = index.setdefault(payload["package"], [])
     versions[:] = [v for v in versions if v["version"] != payload["version"]]
     versions.append(payload)
+    index[payload["package"]] = _prune_versions(versions, keep_versions)
     index_path.parent.mkdir(parents=True, exist_ok=True)
     index_path.write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
 
@@ -167,6 +206,15 @@ def main() -> None:
         help="upsert the payload into a local static index file instead of/alongside POSTing "
         "(e.g. data/packages.json -- commit and redeploy afterwards)",
     )
+    parser.add_argument(
+        "--keep-versions",
+        type=int,
+        default=3,
+        metavar="N",
+        help="with --write-index: keep only the newest N versions per package/variant "
+        "in the index (default: 3; 0 = keep all). Prunes the catalog only -- run "
+        "tools/prune_catalog.py --delete-releases to also delete old GitHub Releases",
+    )
     args = parser.parse_args()
 
     if args.extract_icons:
@@ -177,7 +225,7 @@ def main() -> None:
     payload = build_payload(args.spk_path, args.link, args.thumbnail, args.thumbnail_retina)
 
     if args.write_index:
-        write_index(args.write_index, payload)
+        write_index(args.write_index, payload, args.keep_versions)
         print(f"wrote {args.write_index}", file=sys.stderr)
 
     if args.post:

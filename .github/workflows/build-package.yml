@@ -131,7 +131,10 @@ jobs:
       # on each attempt, regenerate this package's index entry on top of
       # the fresh origin/main. spk_to_payload.py upserts by package+version,
       # so regenerating preserves whatever other runs already pushed, and
-      # the untracked .spk under dist/ survives `git reset --hard`.
+      # the untracked .spk under dist/ survives `git reset --hard`. It also
+      # prunes the index to the newest 3 versions per package/variant, so
+      # data/packages.json stays bounded; the step after this one deletes
+      # the corresponding superseded GitHub Releases.
       - name: Update catalog index, commit and push
         env:
           PACKAGE: ${{ inputs.package }}
@@ -186,3 +189,23 @@ jobs:
 
           echo "::error::Failed to push data/packages.json after ${max_attempts} attempts -- origin/main kept moving."
           exit 1
+
+      # The publish step above pruned data/packages.json to the newest 3
+      # versions of this package (spk_to_payload.py --keep-versions), but
+      # the superseded GitHub Releases still hold their ~50-110 MB .spk
+      # assets forever unless deleted. Delete this package's superseded
+      # releases now that the pruned catalog is safely on main. Scoped to
+      # just this package so parallel runs for other packages can't race
+      # each other's deletions; the catalog is refreshed from origin/main
+      # first because this checkout predates the publish step's push.
+      # A release the kept catalog still links to is never deleted.
+      - name: Prune superseded releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch origin main
+          git show origin/main:data/packages.json > data/packages.json
+          python3 tools/prune_catalog.py \
+            --package "${{ inputs.package }}" \
+            --keep 3 \
+            --delete-releases
