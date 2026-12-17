@@ -122,30 +122,67 @@ jobs:
             --title "${{ inputs.package }} v${{ steps.build.outputs.pkg_version }}" \
             --notes "${{ inputs.package }} v${{ steps.build.outputs.pkg_version }}, built from source for DSM7 x86_64."
 
-      - name: Update catalog index
+      # Parallel workflow_dispatch runs (different packages) each check out
+      # the same main and build for a long time, so by commit time the first
+      # finisher has already pushed and the others get a non-fast-forward
+      # rejection. Instead of serializing the whole build with a workflow
+      # `concurrency:` group (or rebasing -- every run appends to the same
+      # data/packages.json, so a rebase can conflict), retry the push and,
+      # on each attempt, regenerate this package's index entry on top of
+      # the fresh origin/main. spk_to_payload.py upserts by package+version,
+      # so regenerating preserves whatever other runs already pushed, and
+      # the untracked .spk under dist/ survives `git reset --hard`.
+      - name: Update catalog index, commit and push
+        env:
+          PACKAGE: ${{ inputs.package }}
+          PKG_VERSION: ${{ steps.build.outputs.pkg_version }}
+          SPK_PATH: ${{ steps.build.outputs.spk_path }}
         run: |
           # Icons are served from GitHub Pages (deploy-static-site.yml copies
           # packages/<pkg>/icon_*.png into dist/icons/), not Release assets --
           # only the .spk binary lives on the Release.
-          release_base_url="https://github.com/${{ github.repository }}/releases/download/${{ inputs.package }}-v${{ steps.build.outputs.pkg_version }}"
-          pages_base_url="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/icons"
-          thumbnail_args=()
-          if [ -f "packages/${{ inputs.package }}/icon_72.png" ]; then
-            thumbnail_args+=(--thumbnail "$pages_base_url/${{ inputs.package }}-72.png")
-          fi
-          if [ -f "packages/${{ inputs.package }}/icon_256.png" ]; then
-            thumbnail_args+=(--thumbnail-retina "$pages_base_url/${{ inputs.package }}-256.png")
-          fi
-          python3 tools/spk_to_payload.py "${{ steps.build.outputs.spk_path }}" \
-            --link "$release_base_url/${{ inputs.package }}-${{ steps.build.outputs.pkg_version }}-x86_64.spk" \
-            "${thumbnail_args[@]}" \
-            --write-index data/packages.json
-
-      - name: Commit and push
-        run: |
-          cat data/packages.json
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add data/packages.json
-          git commit -m "feat: publish ${{ inputs.package }} v${{ steps.build.outputs.pkg_version }}"
-          git push
+          release_base_url="https://github.com/${{ github.repository }}/releases/download/${PACKAGE}-v${PKG_VERSION}"
+          pages_base_url="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/icons"
+          thumbnail_args=()
+          if [ -f "packages/${PACKAGE}/icon_72.png" ]; then
+            thumbnail_args+=(--thumbnail "$pages_base_url/${PACKAGE}-72.png")
+          fi
+          if [ -f "packages/${PACKAGE}/icon_256.png" ]; then
+            thumbnail_args+=(--thumbnail-retina "$pages_base_url/${PACKAGE}-256.png")
+          fi
+
+          attempt=1
+          max_attempts=10
+          while [ "$attempt" -le "$max_attempts" ]; do
+            if [ "$attempt" -gt 1 ]; then
+              echo "::warning::Push rejected on attempt $((attempt - 1)) (origin/main moved); regenerating index on top of latest main..."
+              git fetch origin main
+              git reset --hard origin/main
+            fi
+
+            python3 tools/spk_to_payload.py "$SPK_PATH" \
+              --link "$release_base_url/${PACKAGE}-${PKG_VERSION}-x86_64.spk" \
+              "${thumbnail_args[@]}" \
+              --write-index data/packages.json
+
+            git add data/packages.json
+            if git diff --cached --quiet; then
+              echo "data/packages.json already up to date for ${PACKAGE} v${PKG_VERSION} -- nothing to commit."
+              exit 0
+            fi
+            git commit -m "feat: publish ${PACKAGE} v${PKG_VERSION}"
+
+            if git push origin HEAD:main; then
+              echo "Pushed ${PACKAGE} v${PKG_VERSION} on attempt ${attempt}."
+              exit 0
+            fi
+
+            attempt=$((attempt + 1))
+            # Jittered backoff so simultaneous finishers don't retry in lockstep.
+            sleep $((attempt * 5 + RANDOM % 5))
+          done
+
+          echo "::error::Failed to push data/packages.json after ${max_attempts} attempts -- origin/main kept moving."
+          exit 1
