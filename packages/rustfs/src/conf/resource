@@ -1,4 +1,7 @@
 {
+    "port-config": {
+        "protocol-file": "app/rustfs.sc"
+    },
     "data-share": {
         "shares": [
             {

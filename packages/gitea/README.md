@@ -96,6 +96,10 @@ already orders correctly against both bare and revved versions.
   passes `--pid` explicitly.
 - `SERVICE_PORT = 8418` (Forgejo's is `8620`) -- deliberately different
   so both could be installed on the same NAS without a port clash.
+  The same port is `WEBUI_PORT` in `build.sh`: it drives the Package
+  Center "Open" button (`http://<nas>:8418/`) and the DSM Main Menu
+  shortcut via the shared `spk_stage_webui` helper (see
+  `packages/forgejo/README.md`).
 - Everything else -- `conf/privilege`, `conf/resource`, wizard shape,
   `conf.ini` template, DSM7 lifecycle scripts -- is identical in
   structure, and the actual lifecycle script *files*

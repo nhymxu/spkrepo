@@ -40,10 +40,7 @@ source "${SCRIPT_DIR}/../_shared/spk-package.sh"
 
 spk_parse_build_args "$@"
 
-WORK_DIR="$(mktemp -d)"
-trap 'rm -rf "${WORK_DIR}"' EXIT
-STAGE_DIR="${WORK_DIR}/stage"
-PAYLOAD_DIR="${WORK_DIR}/payload"
+spk_init_workdir
 
 ASSET="rustfs-linux-x86_64-musl-v${VERSION}.zip"
 ZIP_URL="https://github.com/rustfs/rustfs/releases/download/${VERSION}/${ASSET}"
@@ -53,36 +50,12 @@ echo "fetching ${ZIP_URL} ..." >&2
 curl -fsSL "${ZIP_URL}" -o "${ZIP_FILE}"
 
 # Verify against upstream's SHA256SUMS when the release publishes one
-# (it does as of 1.0.7). A checksum mismatch is fatal; a missing
-# SHA256SUMS (older releases) only warns, matching the repo's other
-# build.sh scripts, which do not verify either.
+# (it does as of 1.0.7) -- see spk_verify_sha256sums for the semantics.
 SUMS_URL="https://github.com/rustfs/rustfs/releases/download/${VERSION}/SHA256SUMS"
-if curl -fsSL "${SUMS_URL}" -o "${WORK_DIR}/SHA256SUMS" 2>/dev/null; then
-    expected="$(awk -v asset="${ASSET}" '$2 == asset { print $1; exit }' "${WORK_DIR}/SHA256SUMS")"
-    if [ -n "${expected}" ]; then
-        if command -v sha256sum >/dev/null 2>&1; then
-            actual="$(sha256sum "${ZIP_FILE}" | awk '{ print $1 }')"
-        else
-            actual="$(shasum -a 256 "${ZIP_FILE}" | awk '{ print $1 }')"
-        fi
-        if [ "${actual}" != "${expected}" ]; then
-            echo "sha256 mismatch for ${ASSET}: expected ${expected}, got ${actual}" >&2
-            exit 1
-        fi
-        echo "sha256 verified (${ASSET})" >&2
-    else
-        echo "warning: ${ASSET} not listed in SHA256SUMS, skipping verification" >&2
-    fi
-else
-    echo "warning: no SHA256SUMS for release ${VERSION}, skipping verification" >&2
-fi
+spk_verify_sha256sums "${ZIP_FILE}" "${SUMS_URL}" "${ASSET}"
 
 # The zip contains exactly one file at its root: the "rustfs" binary.
-if command -v unzip >/dev/null 2>&1; then
-    unzip -q -o "${ZIP_FILE}" -d "${WORK_DIR}/unpacked"
-else
-    python3 -m zipfile -e "${ZIP_FILE}" "${WORK_DIR}/unpacked"
-fi
+spk_unpack_zip "${ZIP_FILE}" "${WORK_DIR}/unpacked"
 
 BINARY="${WORK_DIR}/unpacked/rustfs"
 if [ ! -f "${BINARY}" ]; then
@@ -92,19 +65,17 @@ if [ ! -f "${BINARY}" ]; then
 fi
 chmod +x "${BINARY}"
 
+DESCRIPTION="High-performance S3-compatible object storage (MinIO successor), from upstream's official musl binary at github.com/rustfs/rustfs."
+# Console port for the Package Center "Open" button
+# (http://<nas>:8631/, which 302s to the console UI) and the DSM Main
+# Menu shortcut -- must match CONSOLE_PORT (not the 8630 S3 API port)
+# in src/scripts/service-setup.
+WEBUI_PORT=8631
+spk_stage_webui "rustfs" "RustFS" "${DESCRIPTION}" "${WEBUI_PORT}"
+
 spk_stage_package "${BINARY}" "rustfs"
 
-cat >"${STAGE_DIR}/INFO" <<EOF
-package="rustfs"
-version="${PKG_VERSION}"
-arch="x86_64"
-os_min_ver="${OS_MIN_VER}"
-displayname="RustFS"
-description="High-performance S3-compatible object storage (MinIO successor), from upstream's official musl binary at github.com/rustfs/rustfs."
-maintainer="Dung Nguyen (nhymxu)"
-maintainer_url="https://github.com/nhymxu/spkrepo"
-startable="yes"
-EOF
+spk_write_info "rustfs" "RustFS" "${DESCRIPTION}" "" "${WEBUI_PORT}"
 
 spk_append_icons
 
