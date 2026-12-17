@@ -1,4 +1,7 @@
 {
+    "port-config": {
+        "protocol-file": "app/forgejo.sc"
+    },
     "data-share": {
         "shares": [
             {

@@ -22,19 +22,12 @@ source "${SCRIPT_DIR}/../_shared/spk-package.sh"
 
 spk_parse_build_args "$@"
 
-WORK_DIR="$(mktemp -d)"
-trap 'rm -rf "${WORK_DIR}"' EXIT
-STAGE_DIR="${WORK_DIR}/stage"
-PAYLOAD_DIR="${WORK_DIR}/payload"
+spk_init_workdir
 
 SRC_DIR="${WORK_DIR}/forgejo-src-${VERSION}"
-TARBALL="${WORK_DIR}/forgejo-src-${VERSION}.tar.gz"
 TARBALL_URL="https://codeberg.org/forgejo/forgejo/releases/download/v${VERSION}/forgejo-src-${VERSION}.tar.gz"
 
-echo "fetching ${TARBALL_URL} ..." >&2
-curl -fsSL "${TARBALL_URL}" -o "${TARBALL}"
-mkdir -p "${SRC_DIR}"
-tar xzf "${TARBALL}" -C "${SRC_DIR}" --strip-components=1
+spk_fetch_tarball "${TARBALL_URL}" "${SRC_DIR}"
 
 # Persistent runtime paths, baked into the binary at build time (matches
 # cross/forgejo/Makefile) so Forgejo has sane defaults even without the
@@ -45,39 +38,23 @@ LDFLAGS="${LDFLAGS} -X \"forgejo.org/modules/setting.CustomConf=${PKG_VAR}/conf.
 LDFLAGS="${LDFLAGS} -X \"forgejo.org/modules/setting.AppWorkPath=${PKG_VAR}\""
 LDFLAGS="${LDFLAGS} -X \"forgejo.org/modules/setting.PIDFile=${PKG_VAR}/forgejo.pid\""
 
-echo "building (make build, TAGS=bindata timetzdata sqlite sqlite_unlock_notify) ..." >&2
-(
-    cd "${SRC_DIR}"
-    CGO_ENABLED=1 \
-    EXTRA_GOFLAGS=-buildvcs=false \
-    LDFLAGS="${LDFLAGS}" \
-    TAGS="bindata timetzdata sqlite sqlite_unlock_notify" \
-    GITEA_VERSION="${VERSION}" \
-        make build
-)
+spk_make_go_build "${SRC_DIR}" "bindata timetzdata sqlite sqlite_unlock_notify" "${LDFLAGS}"
 
 # Binary is intentionally not renamed -- forgejo forked from gitea and
 # keeps the binary name "gitea" (matches upstream's own build).
 BINARY="${SRC_DIR}/gitea"
-if [ ! -x "${BINARY}" ]; then
-    echo "build did not produce an executable at ${BINARY}" >&2
-    exit 1
-fi
+spk_require_executable "${BINARY}"
+
+DESCRIPTION="Self-hosted lightweight Git forge, built from source at codeberg.org/forgejo/forgejo."
+# Web port for the Package Center "Open" button (http://<nas>:8620/)
+# and the DSM Main Menu shortcut -- must match SERVICE_PORT in
+# src/scripts/service-setup.
+WEBUI_PORT=8620
+spk_stage_webui "forgejo" "Forgejo" "${DESCRIPTION}" "${WEBUI_PORT}"
 
 spk_stage_package "${BINARY}" "gitea"
 
-cat >"${STAGE_DIR}/INFO" <<EOF
-package="forgejo"
-version="${PKG_VERSION}"
-arch="x86_64"
-os_min_ver="${OS_MIN_VER}"
-displayname="Forgejo"
-description="Self-hosted lightweight Git forge, built from source at codeberg.org/forgejo/forgejo."
-maintainer="Dung Nguyen (nhymxu)"
-maintainer_url="https://github.com/nhymxu/spkrepo"
-install_dep_packages="git>=2"
-startable="yes"
-EOF
+spk_write_info "forgejo" "Forgejo" "${DESCRIPTION}" "git>=2" "${WEBUI_PORT}"
 
 spk_append_icons
 

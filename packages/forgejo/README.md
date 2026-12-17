@@ -74,7 +74,25 @@ sources -- **not** all forgejo-specific:
   so its existing data, owned `sc-forgejo:*`, stays accessible without a
   re-chown) in group `nhymxu-pkg` (shared by every package in this repo).
 - **`conf/resource`** -- declares/creates a shared folder (named via the
-  install wizard) and grants the package's account read-write access.
+  install wizard) and grants the package's account read-write access;
+  also registers `app/forgejo.sc` as the firewall `port-config`
+  protocol file for the web port.
+- **Web UI registration ("Open" button)** -- `spk_stage_webui` (shared
+  helper) stages `app/config` (the `.url` entry keyed by
+  `dsmappname`), `app/forgejo.sc`, and resized `app/images/forgejo-*.png`
+  into `package.tgz`, and `spk_write_info` emits `adminprotocol`/
+  `adminport`/`adminurl` plus `dsmuidir="app"`/`dsmappname` into
+  `INFO`. DSM combines the `admin*` fields into
+  `http://<nas>:8620/` -- `<nas>` is whichever host DSM itself is
+  served from, never a baked-in address. `checkport="no"` rides
+  along: `adminport` is the service's own listening port, so DSM's
+  default conflict check would refuse a manual reinstall while the
+  package is running ("Port 8620 configured for this package is
+  either used by another service..."). The same registration puts
+  Forgejo in the DSM Main Menu. Shape mirrors SynoCommunity's own
+  `forgejo` package (verified byte-for-byte against its published
+  `.spk`'s `app/config`/`.sc` layout on 2026-12-17), but -- unlike the
+  mechanics below -- not yet confirmed on a real NAS.
 - **`wizard/install_uifile`, `upgrade_uifile`** -- installer asks for a
   shared-folder name (`wizard_shared_folder_name`) to store repos in;
   upgrade wizard reminds about manual `conf.ini` review.

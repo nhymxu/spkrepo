@@ -26,19 +26,12 @@ source "${SCRIPT_DIR}/../_shared/spk-package.sh"
 
 spk_parse_build_args "$@"
 
-WORK_DIR="$(mktemp -d)"
-trap 'rm -rf "${WORK_DIR}"' EXIT
-STAGE_DIR="${WORK_DIR}/stage"
-PAYLOAD_DIR="${WORK_DIR}/payload"
+spk_init_workdir
 
 SRC_DIR="${WORK_DIR}/gitea-${VERSION}"
-TARBALL="${WORK_DIR}/gitea-${VERSION}.tar.gz"
 TARBALL_URL="https://github.com/go-gitea/gitea/archive/v${VERSION}.tar.gz"
 
-echo "fetching ${TARBALL_URL} ..." >&2
-curl -fsSL "${TARBALL_URL}" -o "${TARBALL}"
-mkdir -p "${SRC_DIR}"
-tar xzf "${TARBALL}" -C "${SRC_DIR}" --strip-components=1
+spk_fetch_tarball "${TARBALL_URL}" "${SRC_DIR}"
 
 # Persistent runtime paths, baked into the binary at build time (matches
 # cross/gitea/Makefile). These are the *only* thing pointing Gitea at the
@@ -102,45 +95,26 @@ for ldflag_symbol in "${LDFLAG_SYMBOLS[@]}"; do
     fi
 done
 
-LDFLAGS=""
-for ldflag_symbol in "${LDFLAG_SYMBOLS[@]}"; do
-    LDFLAGS="${LDFLAGS}${LDFLAGS:+ }-X \"${ldflag_symbol}\""
-done
+LDFLAGS="$(spk_ldflags_join "${LDFLAG_SYMBOLS[@]}")"
 
-echo "building (make build, TAGS=bindata sqlite sqlite_unlock_notify) ..." >&2
-(
-    cd "${SRC_DIR}"
-    CGO_ENABLED=1 \
-    EXTRA_GOFLAGS=-buildvcs=false \
-    LDFLAGS="${LDFLAGS}" \
-    TAGS="bindata sqlite sqlite_unlock_notify" \
-    GITEA_VERSION="${VERSION}" \
-        make build
-)
+spk_make_go_build "${SRC_DIR}" "bindata sqlite sqlite_unlock_notify" "${LDFLAGS}"
 
 # Gitea's own Makefile already defaults EXECUTABLE to "gitea" -- no
 # rename needed (unlike forgejo, which forked from gitea but keeps that
 # same binary name for a different reason).
 BINARY="${SRC_DIR}/gitea"
-if [ ! -x "${BINARY}" ]; then
-    echo "build did not produce an executable at ${BINARY}" >&2
-    exit 1
-fi
+spk_require_executable "${BINARY}"
+
+DESCRIPTION="Community managed, self-hosted lightweight Git service, built from source at github.com/go-gitea/gitea."
+# Web port for the Package Center "Open" button (http://<nas>:8418/)
+# and the DSM Main Menu shortcut -- must match SERVICE_PORT in
+# src/scripts/service-setup.
+WEBUI_PORT=8418
+spk_stage_webui "gitea" "Gitea" "${DESCRIPTION}" "${WEBUI_PORT}"
 
 spk_stage_package "${BINARY}" "gitea"
 
-cat >"${STAGE_DIR}/INFO" <<EOF
-package="gitea"
-version="${PKG_VERSION}"
-arch="x86_64"
-os_min_ver="${OS_MIN_VER}"
-displayname="Gitea"
-description="Community managed, self-hosted lightweight Git service, built from source at github.com/go-gitea/gitea."
-maintainer="Dung Nguyen (nhymxu)"
-maintainer_url="https://github.com/nhymxu/spkrepo"
-install_dep_packages="git>=2"
-startable="yes"
-EOF
+spk_write_info "gitea" "Gitea" "${DESCRIPTION}" "git>=2" "${WEBUI_PORT}"
 
 spk_append_icons
 
