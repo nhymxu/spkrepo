@@ -36,6 +36,46 @@ a NAS shared folder:
   hand-rolling the DSM7 privilege/resource mechanics, since those
   aren't fully documented publicly and are easy to get subtly wrong.
 
+## 2b. Decide: Package Center "Open" button (and Main Menu shortcut)
+
+DSM's **Open** button is not a separate feature from the Main Menu
+shortcut -- both come from one registration: `adminprotocol`/
+`adminport`/`adminurl` in `INFO` (DSM builds the link as
+`http://<host DSM is served from>:<port><path>`), plus
+`dsmuidir`/`dsmappname` and an `app/config` `.url` entry in
+`package.tgz`. In this repo `spk_stage_webui` + the `ADMIN_PORT`
+args to `spk_write_info` emit all of it (plus `checkport="no"` and
+the `app/<pkg>.sc` firewall profile) -- or none of it, if you omit
+both. SynoCommunity has a middle option (adminport only, Open
+button without a menu shortcut, e.g. `minio`); we don't currently.
+
+**Give the package an Open button only if all of these hold:**
+
+- It runs as a startable service (`startable="yes"`) -- "Open" only
+  makes sense against a running package.
+- It serves a human-facing web UI a user opens in a browser to use
+  or administer the app (Forgejo/Gitea login, RustFS console) --
+  not just a machine API other programs talk to.
+- That UI's address is knowable at build time: a fixed port (and
+  path, if not `/`) we choose in `service-setup`/`conf.ini`. DSM
+  substitutes the NAS host, but never the port -- a button pointing
+  at a port the user later changes in `conf.ini` silently lies.
+
+**No button when:** CLI/toolbox/meta packages (nothing to open);
+protocol/API-only daemons with no UI (if such an app also has a
+console, the button points at the *console* port -- RustFS 8631,
+not its 8630 S3 API port; MinIO's 9001, not 9000); the UI is only
+reachable behind a per-install reverse-proxy path we can't know at
+build time; or the "UI" is a one-off first-run installer that
+disappears once setup is done.
+
+Costs of saying yes: `checkport="no"` (no DSM warning if another
+service grabs the port on a fresh install), a fixed-port commitment
+(changing the port later means changing `service-setup`, `WEBUI_PORT`
+in `build.sh`, and the generated `.sc` together -- bump `--rev`), menu
+icons at 7 sizes, and `allUsers: true` visibility (the app's own login
+still gates access; the shortcut itself is not the security boundary).
+
 ## 3. Scaffold `packages/<app>/`
 
 Minimal track:
@@ -112,6 +152,10 @@ upstream release), `--os-min-ver` (default `7.0-40000`, i.e. DSM7),
    `install_dep_packages="..."` for any other DSM package this one
    needs at runtime (e.g. Forgejo needs `git>=2`, since Git-based apps
    need the `git` binary on `PATH`  -- check this for your app too).
+   If §2b says the package gets an Open button, use `spk_write_info`'s
+   `ADMIN_PORT`/`ADMIN_URL` args (and stage `app/` via
+   `spk_stage_webui` before `spk_stage_package`) instead of hand-writing
+   the `admin*`/`dsm*` fields.
 5. `tar cf $OUT/<app>-<version>-<rev>-x86_64.spk -C staging INFO package.tgz scripts [conf wizard]`
    -- the outer `.spk` container is a **plain, uncompressed** tar.
 
