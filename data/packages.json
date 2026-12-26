@@ -282,6 +282,37 @@
         "https://nhymxu.github.io/spkrepo/icons/rustfs-256.png",
         "https://nhymxu.github.io/spkrepo/icons/rustfs-256.png"
       ]
+    },
+    {
+      "package": "rustfs",
+      "version": "1.1.0-1",
+      "archs": [
+        "x86_64"
+      ],
+      "os_min_build": 40000,
+      "os_max_build": null,
+      "displayname": "RustFS",
+      "description": "High-performance S3-compatible object storage (MinIO successor), from upstream's official musl binary at github.com/rustfs/rustfs.",
+      "maintainer": "Dung Nguyen (nhymxu)",
+      "maintainer_url": "https://github.com/nhymxu/spkrepo",
+      "distributor": "",
+      "distributor_url": "",
+      "changelog": "",
+      "deppkgs": "",
+      "conflictpkgs": "",
+      "startable": true,
+      "install_wizard": true,
+      "upgrade_wizard": true,
+      "link": "https://github.com/nhymxu/spkrepo/releases/download/rustfs-v1.1.0-1/rustfs-1.1.0-1-x86_64.spk",
+      "md5": "76693b332a81f4148eb295203e81c2d9",
+      "size": 256798720,
+      "thumbnail": [
+        "https://nhymxu.github.io/spkrepo/icons/rustfs-72.png"
+      ],
+      "thumbnail_retina": [
+        "https://nhymxu.github.io/spkrepo/icons/rustfs-256.png",
+        "https://nhymxu.github.io/spkrepo/icons/rustfs-256.png"
+      ]
     }
   ]
 }
